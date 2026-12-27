@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { formatContactSubject } from '../../../lib/contact-subject';
 
 const MOOD_LABELS: Record<number, string> = {
   1: 'Awful',
@@ -46,7 +47,7 @@ export async function POST(req: Request) {
       },
       body: JSON.stringify({
         access_key: accessKey,
-        subject: `[AI Context Companion] Feedback: ${moodLabel} (${rating}/5)`,
+        subject: formatContactSubject(`Feedback: ${moodLabel} (${rating}/5)`),
         from_name: name || 'AI Context Companion Website',
         message: messageLines.join('\n'),
       }),

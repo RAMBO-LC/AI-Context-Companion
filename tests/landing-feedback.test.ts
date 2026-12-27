@@ -51,13 +51,19 @@ describe('landing feedback API rating validation (#96)', () => {
     expect(delivery).not.toHaveBeenCalled();
   });
 
-  it.each([1, 2, 3, 4, 5])('delivers rating %i unchanged', async (rating) => {
+  it.each([
+    [1, 'Awful'],
+    [2, 'Poor'],
+    [3, 'Okay'],
+    [4, 'Good'],
+    [5, 'Great'],
+  ])('delivers rating %i unchanged', async (rating, mood) => {
     const res = await submit(JSON.stringify({ rating }));
 
     expect(res.status).toBe(200);
     expect(delivery).toHaveBeenCalledTimes(1);
     const payload = JSON.parse(delivery.mock.calls[0][1].body);
-    expect(payload.subject).toContain(`(${rating}/5)`);
+    expect(payload.subject).toBe(`[AI Context Companion] Feedback: ${mood} (${rating}/5)`);
     expect(payload.message).toContain(`(${rating}/5)`);
   });
 });
