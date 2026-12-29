@@ -61,13 +61,15 @@ Preserve mid-project coding state when an assistant hits a limit:
 
 | Provider | Chat Handoff & In-Chat Bar | Local Turn Tracking | Usage API / Reply Reader | Source Code Capture |
 |---|---|---|---|---|
-| **Claude** (`claude.ai`) | Supported | Supported | Supported (session + reply reader) | Default passive + manual |
-| **ChatGPT** (`chatgpt.com`) | Supported | Supported | — | Manual / Coding mode |
-| **Gemini** (`gemini.google.com`) | Supported | Supported | — | Manual / Coding mode |
-| **DeepSeek** (`chat.deepseek.com`) | Supported | Supported | — | Manual / Coding mode |
-| **Perplexity** (`perplexity.ai`) | Supported | Supported | — | Experimental (manual) |
-| **Grok** (`grok.com`) | Supported | Supported | — | Experimental (manual) |
-| **Copilot** (`copilot.microsoft.com`) | Supported | Supported | — | Experimental (manual) |
+| **Claude** (`claude.ai`) | Supported | Supported | Supported (session + reply reader) | Passive by default + manual |
+| **ChatGPT** (`chatgpt.com`) | Supported | Supported | — | Manual by default; automatic with Coding Mode |
+| **Gemini** (`gemini.google.com`) | Supported | Supported | — | Manual by default; automatic with Coding Mode |
+| **DeepSeek** (`chat.deepseek.com`) | Supported | Supported | — | Manual by default; automatic with Coding Mode |
+| **Perplexity** (`perplexity.ai`) | Supported | Supported | — | Experimental · Manual by default; automatic with Coding Mode |
+| **Grok** (`grok.com`) | Supported | Supported | — | Experimental · Manual by default; automatic with Coding Mode |
+| **Copilot** (`copilot.microsoft.com`) | Supported | Supported | — | Experimental · Manual by default; automatic with Coding Mode |
+
+**Source Code Capture notes:** Manual capture is available for all seven providers. Claude supports passive capture by default. The other six providers become eligible for automatic capture when Coding Mode is enabled. Perplexity, Grok and Copilot remain experimental because their source-code selectors are not verified. Automatic-capture eligibility does not guarantee successful extraction on every page.
 
 ---
 

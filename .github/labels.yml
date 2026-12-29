@@ -92,6 +92,19 @@
   color: ededed
   description: GitHub Actions workflows and automation
 
+# Difficulty
+- name: easy
+  color: 2da44e
+  description: Small task with a clear starting point and a focused check
+
+- name: medium
+  color: bf8700
+  description: Involves understanding related code paths or several edge cases
+
+- name: hard
+  color: cf222e
+  description: Requires deeper investigation or careful work across components
+
 # Program & WoCS Guidelines
 - name: wocs
   color: 0052cc

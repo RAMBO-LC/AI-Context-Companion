@@ -39,6 +39,11 @@ Each shortcut renders one registered composition to the listed output path.
 | `npm run render:handoff` | `ContextHandoffShowcase` | `out/context-handoff.mp4` |
 | `npm run render:motion-test` | `CinematicMotionTest` | `out/cinematic-motion-test.mp4` |
 
+With the video package dependencies installed, run `npm run validate:render-shortcuts` from `promo-video/`
+to check every `render:*` script against the static composition IDs in `src/Root.tsx` and the commands, IDs,
+and output paths in this table. Run `node --test scripts/render-shortcuts-fixtures.mjs` for the regression
+tests, including synthetic failure cases. Both checks run offline without starting Remotion or rendering video.
+
 ### Custom Renders
 
 ```bash
