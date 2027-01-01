@@ -4,6 +4,7 @@ import { activeProvider, askTab } from '@/lib/tab';
 import { getSettings } from '@/lib/storage';
 import { improvePrompt, type ImproveResult } from '@/lib/improve';
 import { track } from '@/lib/analytics';
+import { SITE_URLS } from '@/lib/site';
 import { browser } from '#imports';
 import type { ImprovePreset, ProviderId } from '@/lib/types';
 
@@ -211,7 +212,7 @@ import type { ImprovePreset, ProviderId } from '@/lib/types';
                       )}
                       <button
                         type="button"
-                        onClick={() => browser.tabs.create({ url: 'https://ai-context-companion.vercel.app/#pricing' })}
+                        onClick={() => browser.tabs.create({ url: SITE_URLS.pricing })}
                         className="text-[10.5px] font-semibold text-amber-300 hover:text-amber-200 underline cursor-pointer"
                       >
                         ⚡ Upgrade Pro

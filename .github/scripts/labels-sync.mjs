@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 function stripQuotes(val) {
   const trimmed = val.trim();
   if (
@@ -54,6 +57,33 @@ export function parseAndValidateLabelsYaml(yamlText) {
   return labels;
 }
 
+// A PR check and label sync may both observe a missing label. Only accept a
+// 422 as a concurrent creation if GitHub can now return that exact label.
+async function createLabelOrGetExisting(github, owner, repo, label) {
+  try {
+    await github.rest.issues.createLabel({ owner, repo, ...label });
+    return null;
+  } catch (error) {
+    if (error.status !== 422) throw error;
+    const { data } = await github.rest.issues.getLabel({ owner, repo, name: label.name });
+    return data;
+  }
+}
+
+export async function ensureConfiguredLabel({ github, owner, repo, name }) {
+  try {
+    await github.rest.issues.getLabel({ owner, repo, name });
+    return;
+  } catch (error) {
+    if (error.status !== 404) throw error;
+  }
+
+  const yaml = readFileSync(join(import.meta.dirname, '..', 'labels.yml'), 'utf8');
+  const label = parseAndValidateLabelsYaml(yaml).find((item) => item.name === name);
+  if (!label) throw new Error(`Missing label definition for ${name}`);
+  await createLabelOrGetExisting(github, owner, repo, label);
+}
+
 /**
  * Creates missing labels and updates changed configured labels while preserving unrelated labels.
  */
@@ -71,17 +101,13 @@ export async function syncLabels({ github, owner, repo, yamlText, dryRun = false
   const unchanged = [];
 
   for (const label of desired) {
-    const match = existingByLower.get(label.name.toLowerCase());
+    const key = label.name.toLowerCase();
+    let match = existingByLower.get(key);
+    existingByLower.delete(key);
+    if (!match && !dryRun) {
+      match = await createLabelOrGetExisting(github, owner, repo, label);
+    }
     if (!match) {
-      if (!dryRun) {
-        await github.rest.issues.createLabel({
-          owner,
-          repo,
-          name: label.name,
-          color: label.color,
-          description: label.description,
-        });
-      }
       created.push(label.name);
     } else if (
       match.name !== label.name ||
@@ -104,5 +130,5 @@ export async function syncLabels({ github, owner, repo, yamlText, dryRun = false
     }
   }
 
-  return { created, updated, unchanged, preservedCount: Math.max(0, existing.length - updated.length - unchanged.length) };
+  return { created, updated, unchanged, preservedCount: existingByLower.size };
 }

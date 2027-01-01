@@ -8,7 +8,7 @@
 
 AI Context Companion helps developers, researchers, and everyday AI users track usage limits, improve rough prompts, and hand off structured conversation and coding context across AI assistants — locally in the browser, with optional Bring Your Own Key (BYOK) AI synthesis.
 
-- **Website**: [ai-context-companion.vercel.app](https://ai-context-companion.vercel.app)
+- **Website**: [www.ai-context-companion.cv](https://www.ai-context-companion.cv)
 - **Chrome Web Store**: [Install AI Context Companion](https://chromewebstore.google.com/detail/ai-context-companion/dchpdeefnchcehnjjeggbamkmehhmahp)
 
 ---

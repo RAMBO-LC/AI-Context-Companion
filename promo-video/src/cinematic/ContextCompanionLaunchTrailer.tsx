@@ -1032,7 +1032,7 @@ const Scene08LaunchCTA: React.FC = () => {
           Install Context Companion
         </div>
         <div style={{ fontSize: 30, fontWeight: 500, color: 'rgba(203, 213, 225, 0.84)' }}>
-          ai-context-companion.vercel.app · github.com/vib3withsimran/AI-Context-Companion
+          www.ai-context-companion.cv · github.com/vib3withsimran/AI-Context-Companion
         </div>
       </div>
     </AbsoluteFill>

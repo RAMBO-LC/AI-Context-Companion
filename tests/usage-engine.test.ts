@@ -54,6 +54,22 @@ describe('Track 2 Usage Engine', () => {
     expect(view.pct).toBe(0);
   });
 
+  it('ignores an older null reading but applies a newer one', () => {
+    const reading = (utilization: number | null, fetchedAt: number) =>
+      discoverClaudeBuckets({ five_hour: { utilization, resets_at: null } }, 'org-1', fetchedAt);
+    const bucket = (s: UsageEngineStorage) => s.accounts['org-1'].buckets['five_hour'];
+
+    let state = ingestReadings(emptyState(), reading(65, 2000), 2000);
+    state = ingestReadings(state, reading(67, 1500), 2100);
+    state = ingestReadings(state, reading(null, 1000), 2200);
+    expect(bucket(state).phase).toBe('running');
+    expect(bucket(state).anchor).toMatchObject({ pct: 65, at: 2000 });
+
+    state = ingestReadings(state, reading(null, 3000), 3000);
+    expect(bucket(state).phase).toBe('not_started');
+    expect(bucket(state).anchor).toBeUndefined();
+  });
+
   it('marks expired window as expired_idle and resets cleanly to 0%', () => {
     const t0 = 1_000_000;
     const resetsAt = t0 + 3_600_000;

@@ -95,6 +95,66 @@ describe('Provider DOM Scrapers & Radar', () => {
       expect(messages[0].role).toBe('user');
       expect(messages[1].role).toBe('assistant');
     });
+
+    it('captures each nested Gemini turn once and preserves speaker roles', () => {
+      document.body.innerHTML = `
+        <user-query><query-content>Hello</query-content></user-query>
+        <model-response><response-content>Hi</response-content></model-response>
+      `;
+
+      const { messages, structured } = scrapeMessages('gemini');
+      expect(structured).toBe(true);
+      expect(messages).toEqual([
+        { role: 'user', text: 'Hello' },
+        { role: 'assistant', text: 'Hi' },
+      ]);
+    });
+
+    it('captures deeply nested Gemini containers once without duplicating inner elements', () => {
+      document.body.innerHTML = `
+        <div class="user-query-container"><user-query><query-content>Prompt</query-content></user-query></div>
+        <div class="model-response-container"><model-response><message-content><response-content>Answer</response-content></message-content></model-response></div>
+      `;
+
+      const { messages, structured } = scrapeMessages('gemini');
+      expect(structured).toBe(true);
+      expect(messages).toEqual([
+        { role: 'user', text: 'Prompt' },
+        { role: 'assistant', text: 'Answer' },
+      ]);
+    });
+
+    it('preserves roles for standalone query-content and response-content elements', () => {
+      document.body.innerHTML = `
+        <query-content>Hello</query-content>
+        <response-content>Hi</response-content>
+      `;
+
+      const { messages, structured } = scrapeMessages('gemini');
+      expect(structured).toBe(true);
+      expect(messages).toEqual([
+        { role: 'user', text: 'Hello' },
+        { role: 'assistant', text: 'Hi' },
+      ]);
+    });
+
+    it('preserves separate Gemini turns that have identical text', () => {
+      document.body.innerHTML = `
+        <user-query><query-content>Continue</query-content></user-query>
+        <model-response><response-content>Done</response-content></model-response>
+        <user-query><query-content>Continue</query-content></user-query>
+        <model-response><response-content>Done</response-content></model-response>
+      `;
+
+      const { messages, structured } = scrapeMessages('gemini');
+      expect(structured).toBe(true);
+      expect(messages).toEqual([
+        { role: 'user', text: 'Continue' },
+        { role: 'assistant', text: 'Done' },
+        { role: 'user', text: 'Continue' },
+        { role: 'assistant', text: 'Done' },
+      ]);
+    });
   });
 
   describe('DeepSeek Scraper', () => {

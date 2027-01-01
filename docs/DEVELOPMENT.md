@@ -37,6 +37,15 @@ pnpm install
 
 _(No `.env` variables are required to build or run the extension; see [.env.example](../.env.example).)_
 
+### Website Origin Configuration
+
+The default production website origin (`https://www.ai-context-companion.cv`) and `resolveSiteUrl` helper are defined once in [landing/lib/site.ts](../landing/lib/site.ts) and re-exported with typed extension URLs by [lib/site.ts](../lib/site.ts).
+
+To test against another origin locally or in preview builds, set the optional `VITE_SITE_URL` override independently in each project root:
+
+- **Extension (root):** Add `VITE_SITE_URL` to `.env.local` in the repository root (or pass it in the shell). WXT exposes it to extension code via `import.meta.env.VITE_SITE_URL` and loads it into `process.env.VITE_SITE_URL` before evaluating the `manifest` callback in `wxt.config.ts`.
+- **Landing website (`landing/`):** Add `VITE_SITE_URL` to `landing/.env.local` (or pass it in the shell). Next.js loads env files from `landing/` into `process.env` at build/server time for metadata, Open Graph URL, `robots.txt`, and `sitemap.xml`. Next.js does not expose `VITE_*` variables to client components.
+
 ### Run in Development Mode (Hot Reload)
 
 ```bash
@@ -65,7 +74,8 @@ pnpm run compile; if ($LASTEXITCODE -eq 0) { pnpm test }; if ($LASTEXITCODE -eq 
 ```
 
 - `pnpm run compile` — Runs `tsc --noEmit` (excludes `landing/` and `promo-video/`).
-- `pnpm test` — Runs the Vitest unit test suite (`happy-dom` environment).
+- `pnpm test` — Runs the Vitest unit test suite once (`happy-dom` environment).
+- `pnpm test:watch` — Runs Vitest in interactive watch mode for local development, automatically rerunning tests when files are modified. You can also run watch mode for a specific test file (e.g., `pnpm test:watch tests/tokens.test.ts`). Press `Ctrl+C` to exit watch mode.
 - `pnpm run build` — Outputs the production MV3 bundle to `.output/chrome-mv3`.
 - `pnpm run zip` — Packages `.output/ai-context-companion-<version>-chrome.zip`.
 

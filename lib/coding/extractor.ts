@@ -160,8 +160,13 @@ export function jaccardSimilarity(a: string, b: string): number {
 function splitMultiFileBlock(content: string): Array<{ path?: string; content: string }> {
   const lines = content.split('\n');
   const markers: Array<{ idx: number; path: string }> = [];
+  let firstNonEmptyIdx = 0;
+  while (firstNonEmptyIdx < lines.length && lines[firstNonEmptyIdx].trim() === '') {
+    firstNonEmptyIdx++;
+  }
   for (let i = 0; i < lines.length; i++) {
-    const m = lines[i].match(/^(?:\/\/|#)\s*(?:filepath|file)\s*:\s*([^\s]+)\s*$/i);
+    const line = i === firstNonEmptyIdx ? lines[i].trimStart() : lines[i];
+    const m = line.match(/^(?:\/\/|#)\s*(?:filepath|file)\s*:\s*([^\s]+)\s*$/i);
     if (m) markers.push({ idx: i, path: m[1].replace(/^\.\//, '') });
   }
   if (markers.length <= 1) return [{ path: markers[0]?.path, content }];
@@ -169,8 +174,8 @@ function splitMultiFileBlock(content: string): Array<{ path?: string; content: s
   for (let i = 0; i < markers.length; i++) {
     const start = markers[i].idx + 1;
     const end = i + 1 < markers.length ? markers[i + 1].idx : lines.length;
-    const chunk = lines.slice(start, end).join('\n').trim();
-    if (chunk) parts.push({ path: markers[i].path, content: chunk });
+    const chunk = lines.slice(start, end).join('\n');
+    if (chunk.trim()) parts.push({ path: markers[i].path, content: chunk });
   }
   return parts.length ? parts : [{ content }];
 }
@@ -200,8 +205,9 @@ export function extractCodeArtifacts(
       matchedCodeBlocks++;
 
       const codeEl = pre.querySelector('code') ?? node;
-      const rawContent = (codeEl.textContent ?? '').trim();
-      if (!rawContent || rawContent.length < 8) continue;
+      const rawContent = codeEl.textContent ?? '';
+      const trimmedContent = rawContent.trim();
+      if (!trimmedContent || trimmedContent.length < 8) continue;
 
       const langMatch = codeEl.className?.match(/language-([a-z0-9_-]+)/i);
       const lang = (langMatch?.[1] ?? 'txt').toLowerCase();
@@ -210,7 +216,7 @@ export function extractCodeArtifacts(
       const prevText = pre.previousElementSibling?.textContent?.trim() ?? '';
 
       for (const part of splitMultiFileBlock(rawContent)) {
-        const firstLine = part.content.split('\n')[0] ?? '';
+        const firstLine = part.content.trimStart().split('\n')[0] ?? '';
         const guessed = part.path ?? guessPathFromContext(headerText, prevText, firstLine);
         rawBlocks.push({
           path: guessed,

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Btn, Card, Muted, useFlash, useItem } from '../ui';
 import { askTab } from '@/lib/tab';
 import { getSettings, handoffsItem, pendingItem, supportBannerDismissedAtItem } from '@/lib/storage';
@@ -12,9 +12,21 @@ import { DEFAULT_CAPSULE_OPTIONS, type CapsuleOptions, type Conversation, type H
 import CodeHandoff from './CodeHandoff';
 
 const INITIAL_VISIBLE_HANDOFFS = 6;
+const CAPSULE_MODULES = [
+  { key: 'includeProblem', label: 'Goal' },
+  { key: 'includeTried', label: 'What Failed' },
+  { key: 'includeDecisions', label: 'Decisions' },
+  { key: 'includeCode', label: 'Code' },
+  { key: 'includeNext', label: 'Next Steps' },
+  { key: 'includeTranscript', label: 'Transcript' },
+] as const;
+type CapsuleModule = (typeof CAPSULE_MODULES)[number];
 
 export default function Handoff({ onOpenSettings }: { onOpenSettings?: () => void }) {
   const [text, setText] = useState('');
+  const [generatedText, setGeneratedText] = useState('');
+  const [pendingModule, setPendingModule] = useState<CapsuleModule | null>(null);
+  const editor = useRef<HTMLTextAreaElement>(null);
   const [conv, setConv] = useState<Conversation | null>(null);
   const [sections, setSections] = useState<HandoffSections | null>(null);
   const [options, setOptions] = useState<CapsuleOptions>(DEFAULT_CAPSULE_OPTIONS);
@@ -36,7 +48,14 @@ export default function Handoff({ onOpenSettings }: { onOpenSettings?: () => voi
   const visibleHistory =
     showAllHistory && hasMoreHistory ? savedHistory : savedHistory.slice(0, INITIAL_VISIBLE_HANDOFFS);
 
+  const applyGenerated = (result: ReturnType<typeof renderCapsule>) => {
+    setText(result.text);
+    setGeneratedText(result.text);
+    setSanitizedCount(result.sanitizedCount);
+  };
+
   const capture = async () => {
+    setPendingModule(null);
     setBusy(true);
     setErr('');
     try {
@@ -45,11 +64,10 @@ export default function Handoff({ onOpenSettings }: { onOpenSettings?: () => voi
         throw new Error(
           'No conversation found. Open a chat on ChatGPT, Claude, Gemini, DeepSeek, Perplexity, or Grok (reload tab once after installing).',
         );
-      setConv(c);
       const r = await buildHandoff(c, await getSettings(), options);
+      setConv(c);
       setSections(r.sections);
-      setText(r.text);
-      setSanitizedCount(r.sanitizedCount);
+      applyGenerated(r);
       setEngineUsed(r.providerUsed);
       setHandoffSuccess(true);
       if (r.error) {
@@ -63,14 +81,25 @@ export default function Handoff({ onOpenSettings }: { onOpenSettings?: () => voi
     }
   };
 
-  const toggleOption = (key: keyof CapsuleOptions) => {
-    if (!sections) return;
+  const regenerate = (key: keyof CapsuleOptions) => {
+    if (!sections || busy) return;
     const nextOpts = { ...options, [key]: !options[key] };
+    applyGenerated(renderCapsule(sections, nextOpts));
     setOptions(nextOpts);
-    const r = renderCapsule(sections, nextOpts);
-    setText(r.text);
-    setSanitizedCount(r.sanitizedCount);
     setEngineUsed((prev) => (prev.includes('AI') ? `${prev} (Modules Reconfigured)` : 'Local Heuristics'));
+  };
+
+  const toggleOption = (module: CapsuleModule) => {
+    // Textarea input normalizes CRLF and CR to LF, even when restoring the original text.
+    const unchanged = text === generatedText || text === generatedText.replace(/\r\n?/g, '\n');
+    if (unchanged) regenerate(module.key);
+    else setPendingModule(module);
+  };
+
+  const resolveModuleChange = (confirmed: boolean) => {
+    if (confirmed && pendingModule) regenerate(pendingModule.key);
+    setPendingModule(null);
+    editor.current?.focus();
   };
 
   const save = async () => {
@@ -127,7 +156,10 @@ export default function Handoff({ onOpenSettings }: { onOpenSettings?: () => voi
         </button>
         <button
           type="button"
-          onClick={() => setMode('code')}
+          onClick={() => {
+            setPendingModule(null);
+            setMode('code');
+          }}
           className={`flex-1 rounded-lg py-1 font-medium transition ${
             mode === 'code' ? 'bg-indigo-500 text-white' : 'text-white/60 hover:text-white'
           }`}
@@ -177,21 +209,18 @@ export default function Handoff({ onOpenSettings }: { onOpenSettings?: () => voi
             </div>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {[
-              { key: 'includeProblem', label: 'Goal' },
-              { key: 'includeTried', label: 'What Failed' },
-              { key: 'includeDecisions', label: 'Decisions' },
-              { key: 'includeCode', label: 'Code' },
-              { key: 'includeNext', label: 'Next Steps' },
-              { key: 'includeTranscript', label: 'Transcript' },
-            ].map(({ key, label }) => {
-              const active = options[key as keyof CapsuleOptions];
+            {CAPSULE_MODULES.map((module) => {
+              const { key, label } = module;
+              const active = options[key];
               return (
                 <button
                   key={key}
                   type="button"
-                  onClick={() => toggleOption(key as keyof CapsuleOptions)}
-                  className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
+                  aria-label={label}
+                  aria-pressed={active}
+                  disabled={busy || !!pendingModule}
+                  onClick={() => toggleOption(module)}
+                  className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition disabled:cursor-not-allowed ${
                     active
                       ? 'border border-sky-400/40 bg-sky-500/25 text-sky-200'
                       : 'border border-white/10 bg-white/5 text-white/40 hover:text-white/60'
@@ -203,18 +232,48 @@ export default function Handoff({ onOpenSettings }: { onOpenSettings?: () => voi
               );
             })}
           </div>
+          {pendingModule && (
+            <div
+              role="group"
+              aria-labelledby="discard-title"
+              aria-describedby="discard-description"
+              className="mt-1 rounded-xl border border-amber-400/30 bg-amber-500/10 p-2.5 text-[12px]"
+            >
+              <p id="discard-title" className="font-semibold text-amber-200">
+                Discard manual edits?
+              </p>
+              <p id="discard-description" className="mt-0.5 text-white/85">
+                Turning {pendingModule.label} {options[pendingModule.key] ? 'off' : 'on'} will regenerate the
+                capsule and discard your manual edits.
+              </p>
+              <div className="mt-2 flex gap-2">
+                <Btn autoFocus variant="primary" onClick={() => resolveModuleChange(false)}>
+                  Keep edits
+                </Btn>
+                <Btn onClick={() => resolveModuleChange(true)}>Regenerate capsule</Btn>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
-      {text && (
+      {(sections || text) && (
         <Card className="flex flex-col gap-2.5">
           <textarea
+            ref={editor}
+            aria-label="Handoff capsule"
             className="field h-44 resize-none font-mono text-[12px] leading-relaxed"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            readOnly={busy}
+            onChange={(e) => {
+              if (busy) return;
+              setPendingModule(null);
+              setText(e.target.value);
+            }}
           />
           <div className="flex gap-2">
             <Btn
+              disabled={!text}
               className="flex-1"
               onClick={async () => {
                 const clean = sanitizeSecrets(text).cleanText;
@@ -224,10 +283,10 @@ export default function Handoff({ onOpenSettings }: { onOpenSettings?: () => voi
             >
               Copy
             </Btn>
-            <Btn className="flex-1" onClick={downloadMarkdown}>
+            <Btn className="flex-1" disabled={!text} onClick={downloadMarkdown}>
               Export .md
             </Btn>
-            <Btn className="flex-1" onClick={save}>
+            <Btn className="flex-1" disabled={!text} onClick={save}>
               Save
             </Btn>
           </div>
@@ -238,8 +297,9 @@ export default function Handoff({ onOpenSettings }: { onOpenSettings?: () => voi
             {PROVIDER_IDS.filter((p) => p !== conv?.provider).map((p) => (
               <button
                 key={p}
+                disabled={!text}
                 onClick={() => transfer(p)}
-                className="rounded-full border border-sky-400/20 bg-sky-500/10 px-2.5 py-1 text-[12px] font-medium text-sky-200 transition hover:bg-sky-500/20"
+                className="rounded-full border border-sky-400/20 bg-sky-500/10 px-2.5 py-1 text-[12px] font-medium text-sky-200 transition hover:bg-sky-500/20 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 → {PROVIDERS[p].name}
               </button>
@@ -258,8 +318,11 @@ export default function Handoff({ onOpenSettings }: { onOpenSettings?: () => voi
             <div key={h.id} className="flex items-center justify-between gap-2">
               <button
                 type="button"
+                disabled={busy}
                 className="min-w-0 flex-1 text-left"
                 onClick={() => {
+                  setPendingModule(null);
+                  setGeneratedText('');
                   setText(h.content);
                   setConv(null);
                   setSections(null);

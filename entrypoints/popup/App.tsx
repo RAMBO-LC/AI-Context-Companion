@@ -1,9 +1,10 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import Improve from './tabs/Improve';
 import { useItem } from './ui';
 import { DEFAULT_SETTINGS, settingsItem, streamPromptDismissedItem, updateBannerItem, type UpdateBannerState } from '@/lib/storage';
 import { enableStreamReader, hasStreamPermission } from '@/lib/stream-permission';
 import { getActiveSupportUrl, SUPPORT_CONFIG } from '@/lib/support';
+import { SITE_URLS } from '@/lib/site';
 import { browser } from '#imports';
 
 const Usage = lazy(() => import('./tabs/Usage'));
@@ -19,6 +20,7 @@ export default function App() {
   const [promptDismissed, setPromptDismissed] = useItem<boolean>(streamPromptDismissedItem, false);
   const [updateBanner, setUpdateBanner] = useItem<UpdateBannerState | null>(updateBannerItem, null);
   const [scriptingGranted, setScriptingGranted] = useState(true);
+  const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
 
   const showUpdateBanner =
     !!updateBanner &&
@@ -30,11 +32,26 @@ export default function App() {
     hasStreamPermission().then(setScriptingGranted);
   }, [settings.claudeStreamOptIn]);
 
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % TABS.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + TABS.length) % TABS.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = TABS.length - 1;
+
+    if (nextIndex !== null) {
+      event.preventDefault();
+      const nextTab = TABS[nextIndex];
+      setTab(nextTab);
+      tabRefs.current[nextTab]?.focus();
+    }
+  };
+
   return (
     <div className="flex h-[580px] w-[380px] max-h-[580px] flex-col p-3.5 gap-2.5 overflow-hidden box-border">
       <header className="flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-1.5 min-w-0">
-          <img src="/icon/32.png" alt="Logo" className="size-5 rounded-md object-contain shrink-0" />
+          <img src="/icon/32.png" alt="" className="size-5 rounded-md object-contain shrink-0" />
           <h1 className="text-[14px] font-semibold tracking-tight truncate">Context Companion</h1>
           <span className="text-[9.5px] font-medium text-white/45 bg-white/5 border border-white/10 rounded px-1 py-0.5 shrink-0">
             v{appVersion}
@@ -46,12 +63,12 @@ export default function App() {
               type="button"
               onClick={async () => {
                 await setUpdateBanner({ ...updateBanner, dismissed: true });
-                browser.tabs.create({ url: 'https://ai-context-companion.vercel.app/changelog' });
+                browser.tabs.create({ url: SITE_URLS.changelog });
               }}
               className="flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 font-semibold px-2 py-0.5 text-[10px] hover:bg-emerald-500/30 transition cursor-pointer"
               title={`Updated to v${updateBanner.version} — View changelog`}
             >
-              <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
               <span>What&apos;s new</span>
             </button>
           )}
@@ -64,20 +81,31 @@ export default function App() {
         </div>
       </header>
 
-      <nav className="glass flex rounded-2xl p-1 shrink-0" role="tablist">
-        {TABS.map((t) => (
-          <button
-            key={t}
-            role="tab"
-            aria-selected={tab === t}
-            onClick={() => setTab(t)}
-            className={`flex-1 rounded-xl py-1.5 text-[12px] font-medium transition ${
-              tab === t ? 'bg-white/15 text-white' : 'text-white/50 hover:text-white/80'
-            }`}
-          >
-            {t}
-          </button>
-        ))}
+      <nav className="glass flex rounded-2xl p-1 shrink-0" role="tablist" aria-label="Popup sections">
+        {TABS.map((t, index) => {
+          const isSelected = tab === t;
+          return (
+            <button
+              key={t}
+              ref={(el) => {
+                tabRefs.current[t] = el;
+              }}
+              id={`tab-${t.toLowerCase()}`}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              aria-controls={`panel-${t.toLowerCase()}`}
+              tabIndex={isSelected ? 0 : -1}
+              onClick={() => setTab(t)}
+              onKeyDown={(e) => handleTabKeyDown(e, index)}
+              className={`flex-1 rounded-xl py-1.5 text-[12px] font-medium transition ${
+                isSelected ? 'bg-white/15 text-white' : 'text-white/50 hover:text-white/80'
+              }`}
+            >
+              {t}
+            </button>
+          );
+        })}
       </nav>
 
       <main className="popup-main pr-1 pb-3">
@@ -108,12 +136,18 @@ export default function App() {
             </div>
           </div>
         )}
-        {tab === 'Improve' && <Improve onOpenSettings={() => setTab('Settings')} />}
-        <Suspense fallback={<div className="p-4 text-[12px] text-white/50">Loading…</div>}>
-          {tab === 'Usage' && <Usage onOpenSettings={() => setTab('Settings')} />}
-          {tab === 'Handoff' && <Handoff onOpenSettings={() => setTab('Settings')} />}
-          {tab === 'Settings' && <Settings />}
-        </Suspense>
+        <div
+          id={`panel-${tab.toLowerCase()}`}
+          role="tabpanel"
+          aria-labelledby={`tab-${tab.toLowerCase()}`}
+        >
+          {tab === 'Improve' && <Improve onOpenSettings={() => setTab('Settings')} />}
+          <Suspense fallback={<div className="p-4 text-[12px] text-white/50">Loading…</div>}>
+            {tab === 'Usage' && <Usage onOpenSettings={() => setTab('Settings')} />}
+            {tab === 'Handoff' && <Handoff onOpenSettings={() => setTab('Settings')} />}
+            {tab === 'Settings' && <Settings />}
+          </Suspense>
+        </div>
       </main>
 
       <footer className="flex items-center justify-between border-t border-white/10 pt-2 text-[10.5px] text-white/45 shrink-0">
@@ -122,6 +156,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => browser.tabs.create({ url: getActiveSupportUrl() })}
+            aria-label="Support Context Companion (opens in new tab)"
             className="hover:text-emerald-300 transition cursor-pointer"
           >
             ♥ Support
@@ -129,6 +164,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => browser.tabs.create({ url: SUPPORT_CONFIG.GITHUB_REPO_URL })}
+            aria-label="GitHub repository (opens in new tab)"
             className="hover:text-white transition cursor-pointer"
           >
             GitHub ↗

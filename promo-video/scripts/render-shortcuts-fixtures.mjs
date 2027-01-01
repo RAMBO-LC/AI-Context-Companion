@@ -198,6 +198,28 @@ test('a Composition with duplicate id attributes cannot register its first id', 
   assert.match(errors.join('\n'), /\[render:demo\].*Demo.*not registered/);
 });
 
+test('duplicate Composition IDs across separate elements fail after JSX decoding', () => {
+  const withLiteralDup = root.replace(
+    '<Composition id="Demo" />',
+    '<><Composition id="Demo" /><Composition id="Demo" /></>',
+  );
+  const literalResult = validate({ root: withLiteralDup });
+  assert.match(literalResult.errors.join('\n'), /src\/Root\.tsx: duplicate Composition id "Demo"/);
+
+  const withDecodedDup = root.replace(
+    '<Composition id="Demo" />',
+    '<><Composition id="Demo" /><Composition id="D&#101;mo" /></>',
+  );
+  const decodedResult = validate({ root: withDecodedDup });
+  assert.match(decodedResult.errors.join('\n'), /src\/Root\.tsx: duplicate Composition id "Demo"/);
+
+  const withDistinctIds = root.replace(
+    '<Composition id="Demo" />',
+    '<><Composition id="Demo" /><Composition id="Other" /></>',
+  );
+  assert.deepEqual(validate({ root: withDistinctIds }), { count: 1, errors: [] });
+});
+
 test('quoted JSX IDs decode decimal and hexadecimal character references', () => {
   for (const id of ['"Demo"', '"D&#101;mo"', "'D&#x65;mo'", '"&#68;&#x65;mo"']) {
     assert.deepEqual(validate({ root: root.replace('"Demo"', id) }), { count: 1, errors: [] }, id);
@@ -291,6 +313,77 @@ test('rejects missing, ambiguous and malformed tables, including extra broken ro
     readme + '\n| npm run render:broken | Demo |',
   ]) {
     assert.match(validate({ readme: input }).errors.join('\n'), /README\.md: .*Render Shortcuts/);
+  }
+});
+
+test('reports colliding output paths across distinct compositions, including equivalent relative paths', () => {
+  const twoRoot = `${compositionImport}
+    export const RemotionRoot = () => (
+      <>
+        <Composition id="Demo" />
+        <Composition id="Intro" />
+      </>
+    );`;
+
+  for (const introOutput of [
+    'out/demo.mp4',
+    './out/demo.mp4',
+    'out//demo.mp4',
+    'out/sub/../demo.mp4',
+    'out/Demo.mp4',
+  ]) {
+    const result = validate({
+      root: twoRoot,
+      scripts: {
+        ...scripts,
+        'render:intro': `remotion render src/index.ts Intro ${introOutput}`,
+      },
+      readme: `${readme}\n| \`npm run render:intro\` | \`Intro\` | \`${introOutput}\` |`,
+    });
+    assert.equal(result.count, 2, introOutput);
+    assert.equal(result.errors.length, 1, introOutput);
+    assert.match(result.errors[0], /\[render:intro\].*out\/demo\.mp4.*\[render:demo\]/, introOutput);
+  }
+
+  const absoluteResult = validate({
+    packageDir: '/workspace/promo-video',
+    root: twoRoot,
+    scripts: {
+      ...scripts,
+      'render:intro': 'remotion render src/index.ts Intro /workspace/promo-video/out/demo.mp4',
+    },
+    readme: `${readme}\n| \`npm run render:intro\` | \`Intro\` | \`/workspace/promo-video/out/demo.mp4\` |`,
+  });
+  assert.equal(absoluteResult.count, 2);
+  assert.equal(absoluteResult.errors.length, 1);
+  assert.match(absoluteResult.errors[0], /\[render:intro\].*out\/demo\.mp4.*\[render:demo\]/);
+
+  for (const introOutput of ['other/demo.mp4', 'out/sub/demo.mp4']) {
+    const result = validate({
+      root: twoRoot,
+      scripts: {
+        ...scripts,
+        'render:intro': `remotion render src/index.ts Intro ${introOutput}`,
+      },
+      readme: `${readme}\n| \`npm run render:intro\` | \`Intro\` | \`${introOutput}\` |`,
+    });
+    assert.deepEqual(result, { count: 2, errors: [] }, introOutput);
+  }
+
+  if (process.platform === 'win32') {
+    const uncResult = validate({
+      root: twoRoot,
+      scripts: {
+        'render:demo': 'remotion render src/index.ts Demo //server/share/demo.mp4',
+        'render:intro': 'remotion render src/index.ts Intro /server/share/demo.mp4',
+      },
+      readme: [
+        table,
+        '| `npm run render:demo` | `Demo` | `//server/share/demo.mp4` |',
+        '| `npm run render:intro` | `Intro` | `/server/share/demo.mp4` |',
+      ].join('\n'),
+    });
+    assert.deepEqual(uncResult, { count: 2, errors: [] });
   }
 });
 

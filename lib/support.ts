@@ -1,3 +1,5 @@
+import { SITE_URLS } from './site';
+
 /**
  * Centralized voluntary support & open-source links.
  * Fill in any URL below to automatically enable its button; empty strings stay hidden.
@@ -8,7 +10,7 @@ export const SUPPORT_CONFIG = {
   RAZORPAY_UPI_URL: '',
   GITHUB_SPONSORS_URL: '',
   GITHUB_REPO_URL: 'https://github.com/vib3withsimran/AI-Context-Companion',
-  SUPPORT_PAGE_URL: 'https://ai-context-companion.vercel.app/#support',
+  SUPPORT_PAGE_URL: SITE_URLS.support,
 } as const;
 
 export const SUPPORT_COOLDOWN_MS = 14 * 24 * 3_600_000;

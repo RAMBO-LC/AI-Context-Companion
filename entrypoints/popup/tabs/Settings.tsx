@@ -4,6 +4,7 @@ import { Btn, Card, Muted, useFlash, useItem } from '../ui';
 import { DEFAULT_SETTINGS, settingsItem } from '@/lib/storage';
 import { PROVIDERS, PROVIDER_IDS } from '@/lib/providers';
 import { SUPPORT_CONFIG } from '@/lib/support';
+import { SITE_URLS } from '@/lib/site';
 import { testKeyConnection } from '@/lib/llm';
 import { browser } from '#imports';
 import type { LLMProvider } from '@/lib/types';
@@ -436,7 +437,7 @@ export default function Settings() {
       {/* Official Legal & Privacy Links */}
       <div className="flex items-center justify-center gap-3 pt-1 pb-1 text-[11px] text-white/40">
         <a
-          href="https://ai-context-companion.vercel.app/privacy"
+          href={SITE_URLS.privacy}
           target="_blank"
           rel="noreferrer"
           className="hover:text-white/70 underline underline-offset-2"
@@ -445,7 +446,7 @@ export default function Settings() {
         </a>
         <span>·</span>
         <a
-          href="https://ai-context-companion.vercel.app/terms"
+          href={SITE_URLS.terms}
           target="_blank"
           rel="noreferrer"
           className="hover:text-white/70 underline underline-offset-2"

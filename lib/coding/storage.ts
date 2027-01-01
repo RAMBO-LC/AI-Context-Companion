@@ -33,6 +33,7 @@ export async function saveCodingSnapshot(snapshot: CodingSnapshot): Promise<void
       tx.objectStore(STORE_NAME).put(snapshot);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('Snapshot transaction aborted'));
     });
   } finally {
     db.close();
@@ -67,6 +68,7 @@ export async function clearCodingSnapshot(chatId: string): Promise<void> {
       tx.objectStore(STORE_NAME).delete(chatId);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('Snapshot transaction aborted'));
     });
   } finally {
     db.close();

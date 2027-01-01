@@ -93,23 +93,28 @@
   description: GitHub Actions workflows and automation
 
 # Difficulty
-- name: easy
+- name: Easy
   color: 2da44e
   description: Small task with a clear starting point and a focused check
 
-- name: medium
+- name: Medium
   color: bf8700
   description: Involves understanding related code paths or several edge cases
 
-- name: hard
+- name: Hard
   color: cf222e
   description: Requires deeper investigation or careful work across components
 
-# Program & WoCS Guidelines
+# Contribution programs
+- name: SWoC27
+  color: 0e7490
+  description: Contribution under Social Winter of Code (SWoC Season 7)
+
 - name: wocs
   color: 0052cc
   description: Contribution under Winter of Social Code (WoCS)
 
+# WoCS levels
 - name: "level 1"
   color: bfd4f2
   description: WoCS Level 1 contribution

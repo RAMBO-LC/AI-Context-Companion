@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
-import { Btn, Card, Muted, useFlash } from '../ui';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Btn, Card, Muted } from '../ui';
 import { askTab } from '@/lib/tab';
-import { getSettings, pendingItem } from '@/lib/storage';
+import { getSettings, pendingItem, settingsItem } from '@/lib/storage';
 import { PROVIDERS, PROVIDER_IDS } from '@/lib/providers';
 import { countTokens } from '@/lib/tokens';
 import { browser } from '#imports';
@@ -11,46 +11,91 @@ import { isExperimentalCodingSource } from '@/lib/coding/extractor';
 import { readProgressState } from '@/lib/coding/statusReader';
 import { mergeArtifacts, renameArtifact, versionArtifacts } from '@/lib/coding/versioning';
 import { parseZipBuffer } from '@/lib/coding/zipReader';
-import type {
-  CapsuleDensity,
-  CodeArtifact,
-  CodingCapsule,
-  ProgressState,
-  SelectorHealthReport,
-} from '@/lib/coding/types';
-import type { Conversation, ProviderId } from '@/lib/types';
+import type { CapsuleDensity, CodeArtifact, ProgressState, SelectorHealthReport } from '@/lib/coding/types';
+import type { Conversation, ProviderId, Settings } from '@/lib/types';
+
+const DEFAULT_SOURCE: ProviderId = 'claude';
+type Operation = 'capture' | 'import' | 'clear' | 'action';
 
 export default function CodeHandoff() {
   const [chatId, setChatId] = useState('');
-  const [sourceProvider, setSourceProvider] = useState<ProviderId>('claude');
+  const [sourceProvider, setSourceProvider] = useState<ProviderId>(DEFAULT_SOURCE);
   const [targetProvider, setTargetProvider] = useState<ProviderId>('chatgpt');
   const [density, setDensity] = useState<CapsuleDensity>(defaultDensityForTarget('chatgpt'));
   const [artifacts, setArtifacts] = useState<CodeArtifact[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [progress, setProgress] = useState<ProgressState | null>(null);
   const [health, setHealth] = useState<SelectorHealthReport | null>(null);
-  const [capsule, setCapsule] = useState<CodingCapsule | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
-  const [attachExperimental, setAttachExperimental] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [busy, setBusy] = useState<Operation | null>(null);
+  const running = useRef(false);
   const [zipInfo, setZipInfo] = useState('');
   const [err, setErr] = useState('');
-  const [flash, setFlash] = useFlash();
+  const [flash, setFlash] = useState('');
 
+  useEffect(() => settingsItem.watch(setSettings), []);
+
+  // A previous action's timeout must not dismiss the next confirmation.
   useEffect(() => {
-    getSettings().then((s) => setAttachExperimental(!!s.attachMdExperimental));
-  }, []);
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(''), 2500);
+    return () => clearTimeout(timer);
+  }, [flash]);
 
-  const handleZipFile = async (file: File | undefined) => {
-    if (!file) return;
+  // A standalone ZIP has a capsule label, but no persistent chat snapshot.
+  const capsule = useMemo(() => {
+    if (!progress || !settings) return null;
+    return renderCodingCapsule({
+      chatId: chatId || `${sourceProvider}:zip`,
+      provider: sourceProvider,
+      targetProvider,
+      progress,
+      artifacts: artifacts.filter((a) => selectedIds.has(a.id)),
+      density,
+      settings,
+    });
+  }, [chatId, sourceProvider, targetProvider, progress, artifacts, selectedIds, density, settings]);
+
+  const run = async (operation: Operation, task: () => Promise<void>) => {
+    // React may not have disabled the controls yet, and drops bypass disabled inputs.
+    if (busy || running.current) return;
+    running.current = true;
+    setBusy(operation);
     setErr('');
+    setFlash('');
     try {
+      if (operation === 'capture' || operation === 'import') {
+        const saved = await getSettings().catch(() => null);
+        if (!saved) {
+          setErr('Could not load handoff settings. Please try again.');
+          return;
+        }
+        setSettings(saved);
+      }
+      await task();
+    } catch (error) {
+      if (operation === 'clear') {
+        setErr('Could not clear the saved snapshot. Please try again.');
+      } else if (operation !== 'action' && error instanceof Error && error.message) {
+        setErr(error.message);
+      } else {
+        setErr('Could not complete the handoff action. Please try again.');
+      }
+    } finally {
+      running.current = false;
+      setBusy(null);
+    }
+  };
+
+  const handleZipFile = (file: File | undefined) => {
+    if (!file) return;
+    void run('import', async () => {
       const buf = new Uint8Array(await file.arrayBuffer());
       const res = parseZipBuffer(buf, sourceProvider);
       const merged = versionArtifacts(artifacts, res.artifacts);
       const nextSel = new Set(merged.map((a) => a.id));
-      const nextChatId = chatId || `${sourceProvider}:zip`;
       const fallbackProg: ProgressState = progress ?? {
         goal: `Continue project from ${file.name}`,
         stack: [],
@@ -64,48 +109,18 @@ export default function CodeHandoff() {
         confidence: 'low',
         capturedAt: Date.now(),
       };
-      setChatId(nextChatId);
       setArtifacts(merged);
       setSelectedIds(nextSel);
       setProgress(fallbackProg);
       setZipInfo(
         `Parsed ${res.artifacts.length} files (${res.redactedCount} secrets redacted, skipped ${res.skipped.ignored + res.skipped.binary + res.skipped.secretFiles + res.skipped.oversized})`,
       );
-      await rebuild(merged, nextSel, targetProvider, density, fallbackProg, nextChatId, sourceProvider);
-    } catch (e: any) {
-      setErr(e?.message || 'Could not parse zip file');
-    }
-  };
-
-  const rebuild = async (
-    nextArtifacts: CodeArtifact[],
-    nextSelected: Set<string>,
-    nextTarget: ProviderId,
-    nextDensity: CapsuleDensity,
-    nextProgress: ProgressState | null,
-    nextChatId: string,
-    nextSource: ProviderId,
-  ) => {
-    if (!nextProgress) return;
-    const settings = await getSettings();
-    const active = nextArtifacts.filter((a) => nextSelected.has(a.id));
-    const rendered = renderCodingCapsule({
-      chatId: nextChatId,
-      provider: nextSource,
-      targetProvider: nextTarget,
-      progress: nextProgress,
-      artifacts: active,
-      density: nextDensity,
-      settings,
     });
-    setCapsule(rendered);
   };
 
-  const capture = async () => {
-    setBusy(true);
-    setErr('');
-    try {
-      const res: any = await askTab('GET_CODING_STATE');
+  const capture = () =>
+    run('capture', async () => {
+      const res = await askTab('GET_CODING_STATE');
       if (!res) throw new Error('Open an AI chat tab first (reload once after updating).');
       if (res.streaming) throw new Error('Reply is still streaming — wait for completion.');
       if (!res.ok) throw new Error(res.error || 'Could not read coding state.');
@@ -120,7 +135,7 @@ export default function CodeHandoff() {
       };
 
       // Merge with any background-stored rolling snapshot
-      const bgRes: any = await browser.runtime
+      const bgRes = await browser.runtime
         .sendMessage({ type: 'GET_CODING_SNAPSHOT', chatId: res.chatId })
         .catch(() => null);
       const prevArts: CodeArtifact[] = bgRes?.snapshot?.artifacts ?? [];
@@ -135,14 +150,7 @@ export default function CodeHandoff() {
       setSelectedIds(sel);
       setProgress(prog);
       setHealth(res.health ?? null);
-
-      await rebuild(merged, sel, targetProvider, density, prog, res.chatId, res.provider);
-    } catch (e: any) {
-      setErr(e?.message || 'Capture failed');
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
 
   const insertCheckpoint = async () => {
     const res: any = await askTab('INSERT_CHECKPOINT');
@@ -150,52 +158,61 @@ export default function CodeHandoff() {
     else setFlash(res?.error || 'Could not insert checkpoint');
   };
 
-  const onTargetChange = async (nextTarget: ProviderId) => {
+  const onTargetChange = (nextTarget: ProviderId) => {
     const nextDensity = defaultDensityForTarget(nextTarget);
     setTargetProvider(nextTarget);
     setDensity(nextDensity);
-    await rebuild(artifacts, selectedIds, nextTarget, nextDensity, progress, chatId, sourceProvider);
   };
 
-  const onDensityToggle = async (next: CapsuleDensity) => {
-    setDensity(next);
-    await rebuild(artifacts, selectedIds, targetProvider, next, progress, chatId, sourceProvider);
-  };
-
-  const toggleFile = async (id: string) => {
+  const toggleFile = (id: string) => {
     const next = new Set(selectedIds);
     if (next.has(id)) next.delete(id);
     else next.add(id);
     setSelectedIds(next);
-    await rebuild(artifacts, next, targetProvider, density, progress, chatId, sourceProvider);
   };
 
-  const commitRename = async (id: string) => {
+  const commitRename = (id: string) => {
     const nextArts = renameArtifact(artifacts, id, renameDraft);
-    setArtifacts(nextArts);
     setRenamingId(null);
     setRenameDraft('');
-    await rebuild(nextArts, selectedIds, targetProvider, density, progress, chatId, sourceProvider);
+    if (nextArts === artifacts){
+      if (renameDraft.trim()){
+        setFlash('Rename not applied: that file name is invalid or already used.')
+      }
+      return;
+    }
+    setArtifacts(nextArts);
   };
 
-  const mergeIntoFirst = async (sourceId: string) => {
+  const mergeIntoFirst = (sourceId: string) => {
     const target = artifacts.find((a) => a.id !== sourceId);
     if (!target) return;
     const nextArts = mergeArtifacts(artifacts, sourceId, target.id);
     const nextSel = new Set(nextArts.map((a) => a.id));
     setArtifacts(nextArts);
     setSelectedIds(nextSel);
-    await rebuild(nextArts, nextSel, targetProvider, density, progress, chatId, sourceProvider);
     setFlash(`Merged into ${target.path}`);
+  };
+
+  const resetProject = () => {
+    setChatId('');
+    setSourceProvider(DEFAULT_SOURCE);
+    setArtifacts([]);
+    setSelectedIds(new Set());
+    setProgress(null);
+    setHealth(null);
+    setRenamingId(null);
+    setRenameDraft('');
+    setZipInfo('');
+    setErr('');
   };
 
   const clearSnapshot = async () => {
     if (chatId) {
-      await browser.runtime.sendMessage({ type: 'CLEAR_CODING_SNAPSHOT', chatId }).catch(() => {});
+      const response = await browser.runtime.sendMessage({ type: 'CLEAR_CODING_SNAPSHOT', chatId });
+      if (response?.ok !== true) throw new Error('Snapshot deletion was not confirmed');
     }
-    setArtifacts([]);
-    setSelectedIds(new Set());
-    setCapsule(null);
+    resetProject();
     setFlash('Snapshot cleared');
   };
 
@@ -223,15 +240,15 @@ export default function CodeHandoff() {
   };
 
   return (
-    <div className="flex flex-col gap-2.5">
+    <fieldset disabled={!!busy} className="flex min-w-0 flex-col gap-2.5">
       <div className="flex gap-1.5">
-        <Btn variant="primary" className="flex-1" onClick={capture} disabled={busy}>
-          {busy ? 'Scanning code…' : 'Capture Code State'}
+        <Btn variant="primary" className="flex-1" onClick={capture}>
+          {busy === 'capture' ? 'Scanning code…' : 'Capture Code State'}
         </Btn>
-        <Btn onClick={insertCheckpoint} title="Insert <<<HANDOFF_STATUS>>> checkpoint prompt">
+        <Btn onClick={() => run('action', insertCheckpoint)} title="Insert <<<HANDOFF_STATUS>>> checkpoint prompt">
           🏁 Checkpoint
         </Btn>
-        <Btn onClick={clearSnapshot} title="Clear saved coding snapshot for this chat">
+        <Btn onClick={() => run('clear', clearSnapshot)} title="Clear saved coding snapshot for this chat">
           Clear
         </Btn>
       </div>
@@ -240,7 +257,7 @@ export default function CodeHandoff() {
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
-          void handleZipFile(e.dataTransfer.files?.[0]);
+          handleZipFile(e.dataTransfer.files?.[0]);
         }}
         className="flex cursor-pointer items-center justify-between rounded-xl border border-dashed border-white/20 bg-white/5 px-3 py-2 text-[11px] text-white/75 hover:border-indigo-400/60 hover:bg-white/10 transition"
       >
@@ -249,7 +266,11 @@ export default function CodeHandoff() {
           type="file"
           accept=".zip,application/zip"
           className="hidden"
-          onChange={(e) => void handleZipFile(e.target.files?.[0])}
+          onChange={(e) => {
+            const file = e.currentTarget.files?.[0];
+            e.currentTarget.value = '';
+            handleZipFile(file);
+          }}
         />
       </label>
 
@@ -306,7 +327,11 @@ export default function CodeHandoff() {
               </span>
             )}
           </span>
-          <button type="button" onClick={copyDiagnostics} className="shrink-0 underline text-[10.5px] hover:text-white">
+          <button
+            type="button"
+            onClick={() => run('action', copyDiagnostics)}
+            className="shrink-0 underline text-[10.5px] hover:text-white"
+          >
             Copy diagnostics
           </button>
         </div>
@@ -354,7 +379,7 @@ export default function CodeHandoff() {
                 <button
                   key={m}
                   type="button"
-                  onClick={() => onDensityToggle(m)}
+                  onClick={() => setDensity(m)}
                   className={`px-2 py-1 capitalize ${
                     density === m ? 'bg-indigo-500 text-white font-semibold' : 'bg-white/5 text-white/65'
                   }`}
@@ -395,6 +420,7 @@ export default function CodeHandoff() {
                         className="truncate text-white/90"
                         title="Double-click to rename"
                         onDoubleClick={() => {
+                          if (busy || running.current) return;
                           setRenamingId(a.id);
                           setRenameDraft(a.path);
                         }}
@@ -426,22 +452,26 @@ export default function CodeHandoff() {
             <Btn
               variant="primary"
               className="flex-1"
-              onClick={async () => {
-                await navigator.clipboard.writeText(capsule.text);
-                setFlash('Code capsule copied');
-              }}
+              onClick={() =>
+                run('action', async () => {
+                  await navigator.clipboard.writeText(capsule.text);
+                  setFlash('Code capsule copied');
+                })
+              }
             >
               Copy Capsule
             </Btn>
-            <Btn onClick={transfer}>Open in {PROVIDERS[targetProvider].name}</Btn>
-            {attachExperimental && (
+            <Btn onClick={() => run('action', transfer)}>Open in {PROVIDERS[targetProvider].name}</Btn>
+            {settings?.attachMdExperimental && (
               <Btn
-                onClick={async () => {
-                  const res: any = await askTab('ATTACH_CODING_MD', { text: capsule.text });
-                  if (res?.mode === 'attached') setFlash('Attached handoff-context.md');
-                  else if (res?.mode === 'pasted') setFlash('Attach unavailable — pasted into chat');
-                  else setFlash('Could not attach or paste');
-                }}
+                onClick={() =>
+                  run('action', async () => {
+                    const res: any = await askTab('ATTACH_CODING_MD', { text: capsule.text });
+                    if (res?.mode === 'attached') setFlash('Attached handoff-context.md');
+                    else if (res?.mode === 'pasted') setFlash('Attach unavailable — pasted into chat');
+                    else setFlash('Could not attach or paste');
+                  })
+                }
               >
                 📎 Attach .md (Exp.)
               </Btn>
@@ -451,6 +481,6 @@ export default function CodeHandoff() {
       )}
 
       {flash && <Muted className="text-emerald-300">{flash}</Muted>}
-    </div>
+    </fieldset>
   );
 }

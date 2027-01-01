@@ -1,12 +1,13 @@
 import { defineConfig } from 'wxt';
 import { MATCHES } from './lib/providers';
+import { resolveSiteUrl } from './landing/lib/site';
 
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
-  manifest: {
+  manifest: () => ({
     name: 'AI Context Companion',
     description: 'Never lose your AI workflow. Improve prompts, track usage, hand off context across AI tools.',
-    homepage_url: 'https://ai-context-companion.vercel.app',
+    homepage_url: resolveSiteUrl(process.env.VITE_SITE_URL),
     minimum_chrome_version: '127',
     permissions: ['storage', 'activeTab', 'clipboardWrite', 'alarms', 'scripting'],
     host_permissions: [
@@ -25,5 +26,5 @@ export default defineConfig({
         description: 'Capture active conversation for context handoff',
       },
     },
-  },
+  }),
 });

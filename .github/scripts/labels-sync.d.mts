@@ -4,6 +4,13 @@ export function parseAndValidateLabelsYaml(yamlText: string): Array<{
   description: string;
 }>;
 
+export function ensureConfiguredLabel(opts: {
+  github: any;
+  owner: string;
+  repo: string;
+  name: string;
+}): Promise<void>;
+
 export function syncLabels(opts: {
   github: any;
   owner: string;

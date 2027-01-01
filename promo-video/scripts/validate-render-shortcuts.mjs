@@ -1,14 +1,29 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 const scriptPath = realpathSync(new URL(import.meta.url));
+const defaultPackageDir = dirname(dirname(scriptPath));
 const require = createRequire(scriptPath);
 const renderCommand = /^remotion render (?:\.\/)?src\/index\.ts (\w[\w-]*) ([\w./][\w./-]*)$/;
 
+const JSX_NAMED_ENTITIES = {
+  lowbar: '_',
+  UnderBar: '_',
+  hyphen: '-',
+  dash: '-',
+  fflig: 'ff',
+  filig: 'fi',
+  fllig: 'fl',
+  ffilig: 'ffi',
+  ffllig: 'ffl',
+  fjlig: 'fj',
+};
+
 function decodeJsxId(text) {
-  // Only numeric JSX references can encode characters allowed by renderCommand's ID pattern.
-  return text.replace(/&#(?:(\d+)|x([\da-fA-F]+));/g, (reference, decimal, hex) => {
+  // Decode numeric (decimal, &#x..;, &#X..;) and named JSX references that can produce ID characters.
+  return text.replace(/&#(?:(\d+)|[xX]([\da-fA-F]+));|&([a-zA-Z][\w]*);/g, (reference, decimal, hex, named) => {
+    if (named) return Object.prototype.hasOwnProperty.call(JSX_NAMED_ENTITIES, named) ? JSX_NAMED_ENTITIES[named] : reference;
     const codePoint = hex ? Number.parseInt(hex, 16) : Number(decimal);
     return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : reference;
   });
@@ -101,7 +116,12 @@ function compositionIds(root, errors) {
       errors.push('src/Root.tsx: each Composition needs exactly one static string id and no spread attributes.');
       return;
     }
-    ids.add(ts.isStringLiteral(id) ? decodeJsxId(id.text) : value.text);
+    const decodedId = ts.isStringLiteral(id) ? decodeJsxId(id.text) : value.text;
+    if (ids.has(decodedId)) {
+      errors.push(`src/Root.tsx: duplicate Composition id "${decodedId}".`);
+      return;
+    }
+    ids.add(decodedId);
   }
 
   visit(jsx);
@@ -171,13 +191,21 @@ function documentedShortcuts(readme, errors) {
   return docs;
 }
 
-export function validateRenderShortcuts({ scripts, root, readme }) {
+function normalizeOutput(output, packageDir) {
+  const resolved = resolve(packageDir, output);
+  const rel = relative(packageDir, resolved);
+  const label = !rel || rel.startsWith('..') || isAbsolute(rel) ? resolved : rel.replaceAll('\\', '/');
+  return { key: resolved.toLowerCase(), label };
+}
+
+export function validateRenderShortcuts({ scripts, root, readme, packageDir = defaultPackageDir }) {
   const errors = [];
   const ids = compositionIds(root, errors);
   const docs = documentedShortcuts(readme, errors);
   const shortcuts = Object.entries(scripts ?? {}).filter(([name]) => name.startsWith('render:'));
   if (!shortcuts.length) errors.push('package.json: no render:* scripts found.');
 
+  const outputs = new Map();
   for (const [name, command] of shortcuts) {
     const row = docs.get(name);
     if (!row) errors.push(`[${name}] Missing from the README.md Render Shortcuts table.`);
@@ -189,6 +217,13 @@ export function validateRenderShortcuts({ scripts, root, readme }) {
     }
     const [, id, output] = match;
     if (!ids.has(id)) errors.push(`[${name}] package.json targets "${id}", which is not registered in src/Root.tsx.`);
+    const { key, label } = normalizeOutput(output, packageDir);
+    const existing = outputs.get(key);
+    if (existing) {
+      errors.push(`[${name}] Output path "${existing.label}" conflicts with [${existing.name}].`);
+    } else {
+      outputs.set(key, { name, label });
+    }
     if (!row) continue;
     if (row.id !== id) {
       errors.push(`[${name}] Composition ID mismatch: package.json "${id}", README.md "${row.id}".`);

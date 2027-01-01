@@ -531,6 +531,11 @@ export function ingestReadings(
     const prev = nextBuckets[reading.bucketId];
     const baseLabel = reading.label || prev?.label || reading.bucketId;
 
+    // Ignore stale/out-of-order snapshot if older than current anchor
+    if (prev?.anchor && reading.fetchedAt < prev.anchor.at) {
+      continue;
+    }
+
     // Case 1: Null utilization -> distinct phase (not_started or not_applicable), never 0%
     if (reading.pct === null) {
       nextBuckets[reading.bucketId] = {
@@ -543,11 +548,6 @@ export function ingestReadings(
         pending: prev?.pending.filter((t) => t.t > reading.fetchedAt - LAG_MARGIN_MS) ?? [],
         calib: prev?.calib ?? createDefaultCalib(),
       };
-      continue;
-    }
-
-    // Ignore stale/out-of-order snapshot if older than current anchor
-    if (prev?.anchor && reading.fetchedAt < prev.anchor.at) {
       continue;
     }
 

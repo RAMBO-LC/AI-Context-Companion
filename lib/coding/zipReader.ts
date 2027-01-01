@@ -10,8 +10,8 @@ export const ZIP_CAPS = {
   MAX_TOTAL_BYTES: 20 * 1024 * 1024, // 20 MB total uncompressed
 } as const;
 
-const IGNORED_DIRS = ['node_modules/', '.git/', 'dist/', 'build/', '.next/', '.output/', '__pycache__/', '.venv/', 'venv/'];
-const LOCKFILES = new Set(['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'poetry.lock', 'Cargo.lock']);
+const IGNORED_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.next', '.output', '__pycache__', '.venv', 'venv']);
+const LOCKFILES = new Set(['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'poetry.lock', 'cargo.lock']);
 const BINARY_EXTS = new Set([
   'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'svg', 'pdf', 'woff', 'woff2', 'ttf', 'eot',
   'mp4', 'webm', 'mp3', 'wav', 'zip', 'tar', 'gz', '7z', 'exe', 'dll', 'so', 'dylib', 'wasm', 'pyc',
@@ -54,8 +54,9 @@ function normalizePath(rawPath: string): string {
 function shouldIgnorePath(norm: string): 'ignored' | 'binary' | 'secret' | null {
   if (!norm || norm.endsWith('/')) return 'ignored';
   const lower = norm.toLowerCase();
-  if (IGNORED_DIRS.some((d) => lower.includes(d) || lower.startsWith(d))) return 'ignored';
-  const base = lower.split('/').pop() ?? '';
+  const segments = lower.split('/');
+  const base = segments.pop() ?? '';
+  if (segments.some((segment) => IGNORED_DIRS.has(segment))) return 'ignored';
   if (LOCKFILES.has(base)) return 'ignored';
   if (base === '.env' || base.startsWith('.env.')) return 'secret';
   const ext = base.includes('.') ? base.split('.').pop() ?? '' : '';

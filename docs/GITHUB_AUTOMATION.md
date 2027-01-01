@@ -13,7 +13,7 @@ AI Context Companion uses GitHub Actions to enforce the **issue-first** contribu
 | **Issue Assignment Commands** | [.github/workflows/assign.yml](../.github/workflows/assign.yml) | `issue_comment` (`created` on issues, non-bot) | `issues: write`, `pull-requests: read` |
 | **Assignment Expiration** | [.github/workflows/assignment-expiry.yml](../.github/workflows/assignment-expiry.yml) | Daily `schedule` (`02:15 UTC`) + `workflow_dispatch` (`dry_run`) | `issues: write`, `pull-requests: read` |
 | **Sync Repository Labels** | [.github/workflows/labels.yml](../.github/workflows/labels.yml) | `push` to `main` (`.github/labels.yml`) + `workflow_dispatch` (`dry_run`) | `issues: write` |
-| **PR Policy Check (Advisory)** | [.github/workflows/pr-policy.yml](../.github/workflows/pr-policy.yml) | `pull_request_target` (`opened`, `edited`, `reopened`, `synchronize`, `ready_for_review`) | `pull-requests: write`, `issues: read` |
+| **PR Policy Check (Advisory)** | [.github/workflows/pr-policy.yml](../.github/workflows/pr-policy.yml) | `pull_request_target` (`opened`, `edited`, `reopened`, `synchronize`, `ready_for_review`) | `pull-requests: write`, `issues: write` |
 | **PR Summary & Status Labels** | [.github/workflows/pr-status.yml](../.github/workflows/pr-status.yml) | `workflow_run` (`CI/CD Pipeline` `completed`) | `issues: write`, `pull-requests: write`, `actions: read` |
 | **PR Conflict Label Sync** | [.github/workflows/pr-conflicts.yml](../.github/workflows/pr-conflicts.yml) | `push` (`main`) & `pull_request_target` (`opened`, `reopened`, `synchronize`) | `pull-requests: write`, `issues: write` |
 
@@ -48,6 +48,7 @@ concurrency:
 6. **Re-Claim Cooldown**:
    - Immediately re-claiming an issue within **24 hours** of unassignment or expiration is blocked for non-maintainers to prevent resetting the 7-day clock.
 7. **Advisory PR Policy Check (`pr-policy.yml`)**:
+   - Checking **Social Winter of Code (SWoC Season 7)** under **Contribution Program** when opening or editing a PR adds `SWoC27` to that PR. **Winter of Social Code (WoCS)** uses `wocs` independently. Selecting both adds both labels. Unchecking a box leaves existing labels in place.
    - Runs on `pull_request_target` using **base-branch (`main`) scripts only** — never checks out or executes untrusted PR head code.
    - Verifies external PRs reference an open, `ready-for-contribution` same-repo issue via `Closes #N`, `Fixes #N`, or `Resolves #N` where the PR author is assigned (exempting maintainers and `dependabot[bot]`).
    - Posts/updates a single advisory comment (`<!-- pr-policy-advisory -->`) and never auto-closes PRs.

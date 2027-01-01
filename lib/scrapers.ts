@@ -72,20 +72,23 @@ const SCRAPE: Record<ProviderId, () => Message[]> = {
   },
 
   gemini: () => {
-    // 1. Modern Gemini custom tags and containers
-    const primary = collect(
-      'user-query, model-response, .user-query-container, .model-response-container, query-content, response-content, message-content, [data-test-id="user-query"], [data-test-id="model-response"]',
-      (el) => {
+    // 1. Modern Gemini custom tags and containers (outermost matching node per turn)
+    const selector =
+      'user-query, model-response, .user-query-container, .model-response-container, query-content, response-content, message-content, [data-test-id="user-query"], [data-test-id="model-response"]';
+    const primary = all(selector)
+      .filter((el) => !el.parentElement?.closest(selector))
+      .map((el) => {
         const tag = el.tagName.toLowerCase();
         const isUser =
           tag === 'user-query' ||
+          tag === 'query-content' ||
           tag.includes('user') ||
           el.classList.contains('user-query-container') ||
           el.getAttribute('data-test-id') === 'user-query' ||
           el.classList.contains('query-content');
-        return isUser ? 'user' : 'assistant';
-      },
-    );
+        return { role: (isUser ? 'user' : 'assistant') as Role, text: toText(el) };
+      })
+      .filter((m) => m.text);
     if (primary.length) return primary;
 
     // 2. Fallback: chat turns and conversation wrappers
